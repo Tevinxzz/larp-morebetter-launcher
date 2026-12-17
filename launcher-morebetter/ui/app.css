@@ -1,0 +1,95 @@
+/* Ajustes do launcher do More Better sobre o CSS do VODKA (só o que o VODKA não tem). */
+:root { --titlebar-height: 14px; }
+html, body { height: 100%; margin: 0; }
+
+.rail-build { color: var(--fg-subtle); font-size: 12px; line-height: 1.5; padding: 10px 14px; }
+
+.setting-desc code { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-subtle); }
+.file-tag { font-size: 11px; color: var(--fg-subtle); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-inline-start: 2px; white-space: nowrap; }
+.pending-tag { display: none; font-size: 11px; font-weight: 700; color: var(--accent-fg); background: var(--accent); border-radius: 4px; padding: 0 6px; margin-inline-start: 6px; }
+.setting-row.is-pending .pending-tag { display: inline-block; }
+.setting-row.is-pending .setting-label { color: var(--accent-hi); }
+.quick-item.is-pending .quick-label { color: var(--accent-hi); }
+.quick-item.is-pending .quick-label::after { content: ' •'; color: var(--accent); }
+
+.open-input { width: 100%; }
+.open-input .input { width: 100%; box-sizing: border-box; }
+.input.is-invalid { border-color: var(--danger) !important; box-shadow: 0 0 0 1px var(--danger); }
+
+.save-group { display: flex; gap: 8px; align-items: center; margin-inline-start: auto; margin-inline-end: 12px; }
+.save-group[hidden] { display: none; }
+.actionbar .launch-group { margin-inline-start: auto; }
+.actionbar .save-group:not([hidden]) + .launch-group { margin-inline-start: 0; }
+
+.profile-new { display: flex; gap: 8px; align-items: center; }
+.profile-new .input { width: 220px; }
+
+.check-value { color: var(--fg-muted); text-align: end; overflow-wrap: anywhere; }
+.check-value.ok { color: var(--fg); }
+.check-value.warn { color: var(--warn); }
+.check-value.danger { color: var(--danger); }
+
+.log-card { display: flex; flex-direction: column; gap: 12px; }
+.log-head { display: flex; gap: 8px; align-items: center; justify-content: flex-start; }
+.log-head .select-wrap { min-width: 260px; }
+.log-view {
+  margin: 0; height: calc(100vh - 330px); min-height: 260px; overflow: auto;
+  background: var(--well); border: 1px solid var(--line); border-radius: var(--r);
+  padding: 12px 14px; font: 12px/1.55 var(--font-mono); color: var(--fg-muted); white-space: pre;
+}
+
+dialog.mb-dialog {
+  background: var(--bg-elevated); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 12px;
+  padding: 22px 24px 18px; width: min(720px, 92vw); max-height: 84vh; box-shadow: 0 24px 80px rgb(0 0 0 / 0.55);
+}
+dialog.mb-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+dialog.mb-dialog h2 { margin: 0 0 12px; font: 750 18px/1.3 var(--font-display); }
+.mb-dialog-body { max-height: 56vh; overflow: auto; color: var(--fg-muted); }
+.mb-dialog .version-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.diff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.diff-table th { text-align: start; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-subtle); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.diff-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.diff-table td small { display: block; color: var(--fg-subtle); font-family: var(--font-mono); font-size: 11px; }
+.diff-table td.after { color: var(--accent-hi); font-weight: 650; }
+
+/* Janela própria (WebView2): barra de título do VODKA com os botões de janela. */
+html.in-host { --titlebar-height: 32px; }
+html.in-host .titlebar { -webkit-user-select: none; user-select: none; }
+html.in-host .wordmark { cursor: default; }
+
+/* Desempenho ao vivo (as medidas do painel F9 lidas do log). */
+.perf-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.perf-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r, 8px); background: var(--surface); }
+.perf-value { font-family: var(--font-mono); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg); }
+.perf-label { font-size: 11.5px; color: var(--fg-subtle); }
+.perf-stat.ok .perf-value { color: var(--ok, #4ade80); }
+.perf-stat.warn .perf-value { color: var(--warn, #fbbf24); }
+.perf-spark { width: 100%; height: 64px; display: block; margin: 4px 0 12px; }
+.perf-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.perf-goal { stroke: var(--fg-subtle); stroke-dasharray: 4 4; stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .6; }
+.perf-buckets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+.perf-bucket { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 6px; background: var(--bg-elevated, rgba(255,255,255,.03)); }
+.perf-bucket-name { font-size: 12.5px; font-weight: 700; }
+.perf-bucket small { font-size: 11px; color: var(--fg-subtle); }
+.perf-bucket b { font-family: var(--font-mono); font-size: 15px; }
+.perf-bucket b.ok { color: var(--ok, #4ade80); } .perf-bucket b.warn { color: var(--warn, #fbbf24); }
+
+.kbd { font-family: var(--font-mono); font-size: 12px; font-weight: 700; padding: 3px 9px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); }
+.runtime-ver { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-subtle); margin-inline-start: 8px; }
+.runtime-files-note { font-family: var(--font-mono); font-size: 11px; line-height: 1.6; color: var(--fg-subtle); }
+.notes-view { max-height: 52vh; white-space: pre-wrap; font-size: 12px; }
+.save-file { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
+.bind-input { width: 100%; box-sizing: border-box; font-family: var(--font-mono); }
+#update-result.error { color: var(--danger); }
+.update-banner-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.update-banner-head { display: flex; align-items: center; gap: 12px; }
+.update-banner-head > svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+.update-banner-copy { display: flex; flex-direction: column; gap: 2px; }
+.update-banner-copy small { color: var(--fg-muted); }
+.update-banner-track { height: 4px; margin-top: 10px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.update-banner-fill { height: 100%; background: var(--accent); transition: width .4s; }
+#update-progress { position: fixed; inset-inline: 260px 24px; bottom: 76px; z-index: 30; }
+.log-head { flex-wrap: wrap; gap: 8px; }
+.log-search { flex: 1 1 180px; min-width: 160px; }
+.log-auto { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-muted); }
+#play-nokero { margin-inline-end: 10px; }
