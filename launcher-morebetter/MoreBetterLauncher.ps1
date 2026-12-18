@@ -28,7 +28,7 @@ $GameIni = Join-Path $Root 'data\7952987A\settings.ini'
 $ConfigPath = Join-Path $Here 'launcher-config.json'
 $BackupRoot = Join-Path $Root 'optimization\backups'
 # Versão deste launcher; as atualizações dele vêm das releases do repositório abaixo.
-$LauncherVersion = '1.0.0'
+$LauncherVersion = '0.1.0'
 $LauncherRepo = 'Tevinxzz/larp-morebetter-launcher'
 try { $old = Join-Path $Root 'LARP-MoreBetter-Launcher.exe.old'; if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } } catch { }
 $AddonIds = '9PN4LLBR8RCH,9PLVSSH8849X'
