@@ -357,9 +357,18 @@ function Save-Pending {
     $msg
 }
 
+$PanelColors = @('black', 'plum', 'graphite', 'navy', 'petrol', 'forest', 'wine', 'violet', 'brown', 'midnight')
+$PanelCorners = @('top-left', 'top-right', 'bottom-left', 'bottom-right')
+$Themes = @('ember', 'obsidian', 'paper', 'zinc', 'chalk', 'ink')
 function Start-Game {
     $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$LaunchPs1`"", '-NoAutoPreset')
     if ($script:Current['special:console'] -eq 's') { $args2 += '-SeriesS' }
+    # Cor e canto do painel de desempenho (F9): variáveis LARP_PANEL_COLOR e LARP_PANEL_CORNER que o larp.exe lê,
+    # com os valores que ele mesmo lista. Só valem para a partida aberta por aqui; nenhum arquivo é gravado.
+    foreach ($pair in @(@('LARP_PANEL_COLOR', [string]$script:Cfg.panelColor, $PanelColors), @('LARP_PANEL_CORNER', [string]$script:Cfg.panelCorner, $PanelCorners))) {
+        if ($pair[2] -contains $pair[1]) { [Environment]::SetEnvironmentVariable($pair[0], $pair[1], 'Process') }
+        else { [Environment]::SetEnvironmentVariable($pair[0], $null, 'Process') }
+    }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WorkingDirectory $Root
 }
 
@@ -713,6 +722,13 @@ function Get-SyncState {
 function Invoke-ApiExtra([string]$path, $body) {
     switch ($path) {
         '/api/sync' { return (Get-SyncState) }
+        '/api/look' {
+            if ($Themes -contains [string]$body.theme) { $script:Cfg | Add-Member -NotePropertyName uiTheme -NotePropertyValue ([string]$body.theme) -Force }
+            if ($null -ne $body.panelColor) { $script:Cfg | Add-Member -NotePropertyName panelColor -NotePropertyValue $(if ($PanelColors -contains [string]$body.panelColor) { [string]$body.panelColor } else { 'game' }) -Force }
+            if ($null -ne $body.panelCorner) { $script:Cfg | Add-Member -NotePropertyName panelCorner -NotePropertyValue $(if ($PanelCorners -contains [string]$body.panelCorner) { [string]$body.panelCorner } else { 'game' }) -Force }
+            Save-LauncherConfig $script:Cfg
+            return @{ ok = $true }
+        }
         '/api/save-editors' {
             $apps = @(
                 @{ id = 'garage'; name = 'Save Garage'; exe = (Join-Path $env:LOCALAPPDATA 'Programs\Save Garage\Save Garage.exe') },
@@ -896,6 +912,7 @@ function Get-BootData {
         catalog = @($cat); current = $script:Current; quick = $QuickKeys; presets = @($presets); profiles = $profiles
         backups = @(Get-BackupNames); version = $ver; gpu = $gpu; addonIds = $AddonIds
         minimizeOnPlay = [bool]$script:Cfg.minimizeOnPlay; status = (Get-Status)
+        look = [ordered]@{ theme = $(if ($Themes -contains [string]$script:Cfg.uiTheme) { [string]$script:Cfg.uiTheme } else { 'ember' }); panelColor = $(if ($script:Cfg.panelColor) { [string]$script:Cfg.panelColor } else { 'game' }); panelCorner = $(if ($script:Cfg.panelCorner) { [string]$script:Cfg.panelCorner } else { 'game' }) }
         updates = [ordered]@{ autoCheck = ($script:Cfg.autoCheck -ne $false); channel = $(if ($script:Cfg.updateChannel) { [string]$script:Cfg.updateChannel } else { 'stable' }); lastCheck = [string]$script:Cfg.lastUpdateCheck }
     }
 }

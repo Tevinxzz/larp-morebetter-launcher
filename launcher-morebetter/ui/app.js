@@ -587,8 +587,28 @@ async function refreshPerf() {
 }
 
 // ------------------------------------------------------------------ HUD e F10, Teclas
+const themeNames = { ember: 'Brasa', obsidian: 'Obsidiana', paper: 'Papel', zinc: 'Zinco', chalk: 'Giz', ink: 'Tinta' }
+const panelColorNames = { game: 'Do jogo', black: 'Preto', plum: 'Ameixa', graphite: 'Grafite', navy: 'Azul-marinho', petrol: 'Petróleo', forest: 'Floresta', wine: 'Vinho', violet: 'Violeta', brown: 'Marrom', midnight: 'Meia-noite' }
+const panelCornerNames = { game: 'Do jogo', 'top-left': 'Superior esquerdo', 'top-right': 'Superior direito', 'bottom-left': 'Inferior esquerdo', 'bottom-right': 'Inferior direito' }
+function lookSelect(key, names) {
+  const cur = state.boot.look[key]
+  return `<div class="select-wrap"><select class="select-native" data-look="${key}">${Object.entries(names).map(([v, n]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span class="select-chevron">${icons.chevron}</span></div>`
+}
+function renderLook() {
+  return `<div class="adv-section"><h3 class="adv-section-title">Cores</h3>
+    <div class="flat-rows">
+      <div class="setting-row"><div class="setting-info"><span class="setting-label">Tema do launcher</span><p class="setting-desc">As mesmas paletas do launcher do VODKA. Muda na hora.</p></div>
+        <div class="setting-control-cell wide"><div class="theme-swatches">${Object.entries(themeNames).map(([id, n]) => `<button type="button" class="theme-swatch" data-theme-pick="${id}" aria-pressed="${state.boot.look.theme === id}" title="${n}"><span class="theme-swatch-dot" data-theme="${id}"></span><span>${n}</span></button>`).join('')}</div></div></div>
+      <div class="setting-row"><div class="setting-info"><span class="setting-label">Cor do painel de desempenho (F9)</span><p class="setting-desc"><code>LARP_PANEL_COLOR</code> · vale para o jogo aberto por este launcher. "Do jogo" usa o que estiver no F10.</p></div>
+        <div class="setting-control-cell wide">${lookSelect('panelColor', panelColorNames)}</div></div>
+      <div class="setting-row"><div class="setting-info"><span class="setting-label">Canto do painel de desempenho</span><p class="setting-desc"><code>LARP_PANEL_CORNER</code> · onde ficam o painel pequeno e o médio.</p></div>
+        <div class="setting-control-cell wide">${lookSelect('panelCorner', panelCornerNames)}</div></div>
+    </div>
+    <p class="setting-desc">O More Better não tem opção de cor para o HUD do jogo (radar, mapa, textos). O que dá para mudar é o fundo do painel F9 e o canto dele, e as cores deste launcher.</p>
+  </div>`
+}
 function renderHudExtra() {
-  return `<div class="adv-section"><h3 class="adv-section-title">Teclas do jogo</h3>
+  return renderLook() + `<div class="adv-section"><h3 class="adv-section-title">Teclas do jogo</h3>
     <div class="flat-rows">
       <div class="setting-row"><div class="setting-info"><span class="setting-label">F9 · painel de desempenho</span><p class="setting-desc">Alterna entre pequeno, médio, grande e desligado durante o jogo. O tamanho escolhido fica só na partida.</p></div><div class="setting-control-cell"><kbd class="kbd">F9</kbd></div></div>
       <div class="setting-row"><div class="setting-info"><span class="setting-label">F10 · menu sobre o jogo</span><p class="setting-desc">Mostra as mesmas opções desta aba e grava no settings.ini. Quando você muda algo no F10, este launcher atualiza sozinho.</p></div><div class="setting-control-cell"><kbd class="kbd">F10</kbd></div></div>
@@ -875,6 +895,11 @@ async function onClick(e) {
   if (t.dataset.tab) { el('update-menu')?.hidePopover?.(); state.tab = t.dataset.tab; localStorage.setItem('mb-tab', state.tab); hideNotice(); renderPane(); el('canvas').scrollTop = 0; return }
   if (t.dataset.jump) { state.tab = 'Settings'; state.section = t.dataset.jump; state.search = ''; localStorage.setItem('mb-tab', 'Settings'); localStorage.setItem('mb-section', state.section); renderPane(); return }
   if (t.dataset.settingsTab) { state.section = t.dataset.settingsTab; state.search = ''; const s = el('setting-search'); if (s) s.value = ''; localStorage.setItem('mb-section', state.section); refreshSettingsContent(); return }
+  if (t.dataset.themePick) {
+    state.boot.look.theme = t.dataset.themePick; document.documentElement.dataset.theme = t.dataset.themePick
+    for (const b of document.querySelectorAll('[data-theme-pick]')) b.setAttribute('aria-pressed', String(b === t))
+    await api('/api/look', { theme: t.dataset.themePick }); return
+  }
   if (t.dataset.logLevel) { state.logLevel = t.dataset.logLevel; for (const b of t.parentElement.children) b.setAttribute('aria-checked', String(b === t)); drawLog(true); return }
   if (t.dataset.updChannel) {
     state.boot.updates.channel = t.dataset.updChannel
@@ -1012,6 +1037,7 @@ async function onChange(e) {
   if (t.dataset.addons) { setValue('opt:owned_addons', t.checked ? state.boot.addonIds : 'none'); return }
   if (t.dataset.applyProfile) { await applyProfile(t.value); return }
   if (t.dataset.log) { state.logName = t.value; loadLog(); return }
+  if (t.dataset.look) { state.boot.look[t.dataset.look] = t.value; await api('/api/look', { [t.dataset.look]: t.value }); showNotice('Salvo. Vale na próxima vez que abrir o jogo por este launcher.'); return }
   if (t.id === 'log-auto') { state.logAuto = t.checked; return }
   if (t.dataset.modToggle) { const r = await api('/api/mod/toggle', { name: t.dataset.modToggle, on: t.checked }); showNotice(r.message, !r.ok); if (!r.ok) t.checked = !t.checked; return }
   if (t.dataset.upd) { state.boot.updates[t.dataset.upd] = t.checked; await api('/api/update/config', { [t.dataset.upd]: t.checked }); return }
@@ -1057,6 +1083,7 @@ async function boot() {
   state.current = state.boot.current
   state.status = state.boot.status
   for (const d of state.boot.catalog) state.defs.set(d.id, d)
+  document.documentElement.dataset.theme = state.boot.look.theme
   if (!pages[state.tab]) state.tab = 'Play'
   if (!sections.some(s => s[0] === state.section)) state.section = 'graficos'
   mountShell()
