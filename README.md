@@ -17,6 +17,10 @@ Toda gravação faz backup antes em `optimization\backups\` e recusa gravar com 
 
 ## Instalar
 
+**Jeito fácil:** baixe o `larp-morebetter-launcher-v*.zip` na aba [Releases](https://github.com/Tevinxzz/larp-morebetter-launcher/releases), extraia dentro da pasta do LARP More Better (a que tem `bin\launch.ps1`) e abra o `LARP-MoreBetter-Launcher.exe`. Depois disso, o launcher avisa e se atualiza sozinho pelas releases deste repositório.
+
+**Compilando:**
+
 1. Copie a pasta `launcher-morebetter` e o `build.cmd` para a pasta do LARP More Better (a que tem `bin\launch.ps1`).
 2. Rode `build.cmd`. Ele cria `LARP-MoreBetter-Launcher.exe`.
 3. Abra o `LARP-MoreBetter-Launcher.exe`. Precisa do WebView2 Runtime da Microsoft (já vem no Windows 11).

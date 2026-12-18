@@ -689,6 +689,7 @@ function renderRuntimes() {
     <div class="section-head"><h2 class="section-title">Atualizações do More Better</h2>
       <button type="button" class="btn sm" data-action="check-update"${state.updateChecking || state.updateBusy ? ' disabled' : ''}>${icons.refresh}<span>${state.updateChecking ? 'Procurando…' : 'Procurar agora'}</span></button></div>
     <div class="quick-grid">
+      ${quickItem('Este launcher', state.lupd?.ok ? (state.lupd.newer ? 'Atualização disponível: ' + esc(state.lupd.latest.tag) : 'Em dia com as releases do GitHub') : 'Releases em github.com/Tevinxzz/larp-morebetter-launcher', state.lupd?.newer ? `<button type="button" class="btn sm primary" data-action="install-launcher">${icons.download}<span>Atualizar para ${esc(state.lupd.latest.tag)}</span></button>` : `<span class="check-value ok">v${esc(state.boot.launcherVersion)}</span>`)}
       ${quickItem('Versão instalada', 'BUILD.txt', `<span class="check-value">${esc(state.boot.version)}</span>`)}
       ${quickItem('Última no GitHub', u?.ok ? 'larp-more-better/larp-more-better · ' + esc(u.lastCheck) : u && !u.ok ? esc(u.message) : 'Ainda não verificado', `<span class="check-value ${u?.newer ? 'warn' : 'ok'}">${u?.latest ? esc(u.latest.tag) + (u.newer ? ' · nova' : ' · em dia') : '–'}</span>`)}
       ${quickItem('Procurar ao abrir o launcher', 'Só avisa. Nada é instalado sem você clicar.', `<span class="switch"><input type="checkbox" role="switch" data-upd="autoCheck"${cfg.autoCheck ? ' checked' : ''}><span class="switch-track" aria-hidden="true"></span></span>`)}
@@ -729,9 +730,11 @@ async function checkUpdates(manual) {
   state.updateChecking = true; drawUpdateUi()
   if (state.tab === 'Runtimes') renderPaneKeep()
   try {
+    state.lupd = await api('/api/launcher-update/check').catch(() => null)
     state.update = await api('/api/update/check')
     if (state.update.ok) state.boot.updates.lastCheck = state.update.lastCheck
-    if (manual) showUpdateResult(state.update.ok ? (state.update.newer ? `${state.update.latest.tag} disponível.` : `Você está na versão mais nova (${state.update.installed}).`) : state.update.message, !state.update.ok)
+    if (manual && state.lupd?.newer) showUpdateResult(`Launcher ${state.lupd.latest.tag} disponível.`)
+    else if (manual) showUpdateResult(state.update.ok ? (state.update.newer ? `${state.update.latest.tag} disponível.` : `Você está na versão mais nova (${state.update.installed}).`) : state.update.message, !state.update.ok)
   } catch (e) { if (manual) showUpdateResult('Falha ao procurar: ' + e.message, true) }
   state.updateChecking = false; drawUpdateUi()
   if (state.tab === 'Runtimes') renderPaneKeep()
@@ -754,8 +757,15 @@ function drawUpdateUi() {
   const mu = el('menu-update')
   if (mu) { mu.hidden = !avail; if (avail) mu.innerHTML = `${icons.download}Instalar ${esc(avail.tag)}`; mu.dataset.tag = avail?.tag || '' }
   const mc = el('menu-check'); if (mc) mc.disabled = state.updateChecking || state.updateBusy
+  const lu = state.lupd?.newer ? state.lupd.latest : null
   const banner = el('update-banner')
-  if (banner) {
+  if (banner && lu && state.updateDismissed !== 'L' + lu.tag && !state.updateBusy) {
+    banner.hidden = false
+    banner.innerHTML = `<div class="update-banner-head">${icons.download}
+      <div class="update-banner-copy"><strong>Launcher ${esc(lu.tag)} disponível</strong><small>Você está na v${esc(state.boot.launcherVersion)}. Publicado em ${esc(lu.date)}.</small></div>
+      <div class="update-banner-actions"><button type="button" class="btn sm ghost" data-action="dismiss-lupd">Depois</button>
+        <button type="button" class="btn sm primary" data-action="install-launcher">Atualizar launcher</button></div></div>`
+  } else if (banner) {
     banner.hidden = !avail || state.updateBusy || state.updateDismissed === avail?.tag
     if (!banner.hidden) banner.innerHTML = `<div class="update-banner-head">${icons.download}
       <div class="update-banner-copy"><strong>More Better ${esc(avail.tag)} disponível</strong><small>Publicada em ${esc(avail.date)} no GitHub. Você está na ${esc(state.boot.version)}.</small></div>
@@ -936,6 +946,14 @@ async function onClick(e) {
   }
   else if (a === 'review-update') { el('update-menu')?.hidePopover?.(); installRelease(t.dataset.tag) }
   else if (a === 'install-release') installRelease(t.dataset.tag)
+  else if (a === 'dismiss-lupd') { state.updateDismissed = 'L' + (state.lupd?.latest?.tag || ''); drawUpdateUi() }
+  else if (a === 'install-launcher') {
+    const lu = state.lupd?.latest; if (!lu) return
+    if (!(await confirmDialog(`Atualizar o launcher para ${lu.tag}?`, `<p>Baixa <b>${esc(lu.zipName)}</b> das releases do GitHub do launcher, confere o SHA-256 e faz backup do launcher atual. Seus perfis e o jogo não mudam.</p>`, 'Atualizar'))) return
+    const r = await api('/api/update/install', { release: lu })
+    if (!r.ok) { showNotice(r.message, true); return }
+    state.updateBusy = true; drawUpdateUi(); pollUpdate()
+  }
   else if (a === 'dismiss-update') { state.updateDismissed = state.update?.latest?.tag || ''; drawUpdateUi() }
   else if (a === 'release-notes') {
     const rel = state.update?.releases?.find(r => r.tag === t.dataset.tag)

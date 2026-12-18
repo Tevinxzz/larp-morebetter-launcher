@@ -27,6 +27,10 @@ $TemplateIni = Join-Path $Bin 'settings-template.ini'
 $GameIni = Join-Path $Root 'data\7952987A\settings.ini'
 $ConfigPath = Join-Path $Here 'launcher-config.json'
 $BackupRoot = Join-Path $Root 'optimization\backups'
+# Versão deste launcher; as atualizações dele vêm das releases do repositório abaixo.
+$LauncherVersion = '1.0.0'
+$LauncherRepo = 'Tevinxzz/larp-morebetter-launcher'
+try { $old = Join-Path $Root 'LARP-MoreBetter-Launcher.exe.old'; if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } } catch { }
 $AddonIds = '9PN4LLBR8RCH,9PLVSSH8849X'
 
 # Funções do próprio More Better para ler/gravar o settings.ini do jogo (com trava e no formato do jogo).
@@ -572,7 +576,73 @@ $UpdateWorker = {
         Say 'error' 100 $_.Exception.Message $true $false
     }
 }
+# Atualização do próprio launcher: release mais nova de $LauncherRepo, com o zip larp-morebetter-launcher-v*.zip e o SHA256SUMS.txt.
+function Get-LauncherUpdate {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    try {
+        $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$LauncherRepo/releases?per_page=5" -Headers @{ 'User-Agent' = 'larp-morebetter-launcher'; 'Accept' = 'application/json' } -TimeoutSec 15
+    } catch { return [ordered]@{ ok = $false; installed = $LauncherVersion; message = "Não consegui ler as releases do launcher: $($_.Exception.Message)" } }
+    $list = foreach ($x in @($r)) {
+        if ($x.draft -or $x.prerelease) { continue }
+        $zip = @($x.assets | Where-Object { $_.name -like 'larp-morebetter-launcher-*.zip' }) | Select-Object -First 1
+        $sums = @($x.assets | Where-Object { $_.name -like '*SHA256SUMS.txt' }) | Select-Object -First 1
+        if (-not $zip) { continue }
+        [ordered]@{ tag = [string]$x.tag_name; date = ([datetime]$x.published_at).ToLocalTime().ToString('dd/MM/yyyy HH:mm'); notes = [string]$x.body; page = [string]$x.html_url
+            zipUrl = [string]$zip.browser_download_url; zipName = [string]$zip.name; zipSize = [int64]$zip.size; sumsUrl = $(if ($sums) { [string]$sums.browser_download_url } else { '' }); kind = 'launcher' }
+    }
+    $latest = @($list) | Sort-Object { ConvertTo-VersionKey $_.tag } -Descending | Select-Object -First 1
+    [ordered]@{ ok = $true; installed = $LauncherVersion; latest = $latest; newer = [bool]($latest -and (ConvertTo-VersionKey $latest.tag) -gt (ConvertTo-VersionKey $LauncherVersion)); page = "https://github.com/$LauncherRepo/releases" }
+}
+$LauncherUpdateWorker = {
+    param($Root, $UpdateDir, $ProgressFile, $Release, $BackupRoot)
+    $ErrorActionPreference = 'Stop'
+    function Say($pct, $msg, $done = $false, $ok = $true) { [IO.File]::WriteAllText($ProgressFile, ([ordered]@{ pct = $pct; message = $msg; done = $done; ok = $ok } | ConvertTo-Json -Compress)) }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        New-Item -ItemType Directory -Force -Path $UpdateDir | Out-Null
+        $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'larp-morebetter-launcher'
+        Say 10 "Baixando o launcher $($Release.tag)…"
+        $zip = Join-Path $UpdateDir $Release.zipName
+        $wc.DownloadFile($Release.zipUrl, $zip)
+        if (-not $Release.sumsUrl) { throw 'A release não tem SHA256SUMS.txt. Nada foi instalado.' }
+        $expected = ''
+        foreach ($l in ($wc.DownloadString($Release.sumsUrl) -split "`r?`n")) { if ($l -match '^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$' -and $Matches[2] -eq $Release.zipName) { $expected = $Matches[1].ToLowerInvariant() } }
+        $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not $expected -or $hash -ne $expected) { Remove-Item -LiteralPath $zip -Force; throw 'O pacote do launcher não confere com o SHA-256 da release. Nada foi instalado.' }
+        Say 50 'Fazendo backup do launcher atual…'
+        $bak = Join-Path $BackupRoot ("launcher-mb-self-" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+        New-Item -ItemType Directory -Force -Path $bak | Out-Null
+        Copy-Item -LiteralPath (Join-Path $Root 'launcher-morebetter') -Destination $bak -Recurse
+        $exe = Join-Path $Root 'LARP-MoreBetter-Launcher.exe'
+        if (Test-Path -LiteralPath $exe) { Copy-Item -LiteralPath $exe -Destination $bak }
+        Say 70 'Instalando…'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $z = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            foreach ($e in $z.Entries) {
+                if (-not $e.Name -or $e.FullName -match '\.\.' -or $e.FullName -like '*launcher-config.json') { continue }
+                $t = Join-Path $Root ($e.FullName -replace '/', '\')
+                if ($e.FullName -eq 'LARP-MoreBetter-Launcher.exe' -and (Test-Path -LiteralPath $t)) {
+                    # O .exe está aberto: o Windows deixa renomear, não sobrescrever.
+                    $old = "$t.old"; if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
+                    Rename-Item -LiteralPath $t -NewName 'LARP-MoreBetter-Launcher.exe.old'
+                }
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $t) | Out-Null
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $t, $true)
+            }
+        } finally { $z.Dispose() }
+        Say 100 "Launcher atualizado para $($Release.tag). Feche e abra o launcher para usar a versão nova. Backup em $bak." $true $true
+    } catch { Say 100 $_.Exception.Message $true $false }
+}
+
 function Start-UpdateInstall($release) {
+    if ([string]$release.kind -eq 'launcher') {
+        [void](New-Item -ItemType Directory -Force -Path $StateDir)
+        [IO.File]::WriteAllText($UpdateProgress, '{"pct":1,"message":"Começando…","done":false,"ok":true}')
+        $r = [ordered]@{}; foreach ($p in $release.PSObject.Properties) { $r[$p.Name] = $p.Value }
+        $script:UpdateJob = Start-Job -ScriptBlock $LauncherUpdateWorker -ArgumentList $Root, $UpdateDir, $UpdateProgress, ([pscustomobject]$r), $BackupRoot
+        return @{ ok = $true }
+    }
     if (Test-GameRunning) { return @{ ok = $false; message = 'Feche o jogo antes de atualizar.' } }
     if (Test-OriginalLauncherOpen) { return @{ ok = $false; message = 'Feche o launcher original (launcher.cmd) antes de atualizar.' } }
     if ($script:UpdateJob -and $script:UpdateJob.State -eq 'Running') { return @{ ok = $true; message = 'Já está atualizando.' } }
@@ -760,6 +830,7 @@ function Invoke-ApiExtra([string]$path, $body) {
         '/api/runtimes' { return @{ groups = @(Get-Runtimes ([bool]$body.verify)); sums = (Test-Path -LiteralPath (Join-Path $Root 'SHA256SUMS.txt')); version = (Get-InstalledVersion); shaderReplace = @(Get-ChildItem -LiteralPath (Join-Path $Bin 'shader-replace') -Filter *.dxil -File -ErrorAction SilentlyContinue).Count; shaderReplaceMode = [string]$script:Current['opt:shader_replace']; root = $Root } }
         '/api/runtimes/repair' { return (Repair-RuntimeFile ([string]$body.path)) }
         '/api/update/check' { return (Get-UpdateInfo) }
+        '/api/launcher-update/check' { return (Get-LauncherUpdate) }
         '/api/update/install' { return (Start-UpdateInstall $body.release) }
         '/api/update/progress' { return (Get-UpdateProgress) }
         '/api/update/config' {
@@ -913,6 +984,7 @@ function Get-BootData {
         backups = @(Get-BackupNames); version = $ver; gpu = $gpu; addonIds = $AddonIds
         minimizeOnPlay = [bool]$script:Cfg.minimizeOnPlay; status = (Get-Status)
         look = [ordered]@{ theme = $(if ($Themes -contains [string]$script:Cfg.uiTheme) { [string]$script:Cfg.uiTheme } else { 'ember' }); panelColor = $(if ($script:Cfg.panelColor) { [string]$script:Cfg.panelColor } else { 'game' }); panelCorner = $(if ($script:Cfg.panelCorner) { [string]$script:Cfg.panelCorner } else { 'game' }) }
+        launcherVersion = $LauncherVersion
         updates = [ordered]@{ autoCheck = ($script:Cfg.autoCheck -ne $false); channel = $(if ($script:Cfg.updateChannel) { [string]$script:Cfg.updateChannel } else { 'stable' }); lastCheck = [string]$script:Cfg.lastUpdateCheck }
     }
 }
