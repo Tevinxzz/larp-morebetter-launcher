@@ -25,6 +25,7 @@ const icons = {
   saves: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5a1 1 0 0 1 1-1h7.3l2.7 2.7v7.3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9Z"/><path d="M5 2.5v3h5v-3M5 13.5v-4h6v4"/></svg>',
   shieldCheck: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.2 4v3.6c0 3.1-2.2 5.6-5.2 6.6-3-1-5.2-3.5-5.2-6.6V4L8 1.8Z"/><path d="m5.6 8 1.7 1.7 3.2-3.4"/></svg>',
   external: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h4v4M13 3 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg>',
+  history: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v2.2h2.2M8 5v3.2l2 1.3"/></svg>',
   download: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.8M5 7.5 8 10.6l3-3.1M3 13h10"/></svg>',
 }
 
@@ -32,6 +33,7 @@ const pages = {
   Play: { label: 'Jogar', icon: icons.play },
   Settings: { label: 'Configurações', icon: icons.settings },
   Profiles: { label: 'Perfis', icon: icons.folder },
+  History: { label: 'Histórico', icon: icons.history },
   Saves: { label: 'Saves', icon: icons.saves },
   Mods: { label: 'Mods', icon: icons.mods },
   Runtimes: { label: 'Runtimes', icon: icons.runtimes },
@@ -315,6 +317,10 @@ function renderPlay() {
     </section>
     ${renderPerfCard()}
     <section class="quick-card">
+      <div class="section-head"><h2 class="section-title">Ao abrir o jogo</h2></div>
+      <div class="quick-grid">${quickItem('Este launcher', 'Fechar libera RAM e processador para o jogo (recomendado com 16 GB). O histórico e o FPS da partida aparecem quando você abrir o launcher de novo.', `<div class="segmented" role="radiogroup">${[['close', 'Fechar'], ['minimize', 'Minimizar'], ['keep', 'Manter aberto']].map(([v, n]) => `<button type="button" class="seg-btn" role="radio" data-onplay="${v}" aria-checked="${state.boot.onPlay === v}">${n}</button>`).join('')}</div>`)}</div>
+    </section>
+    <section class="quick-card">
       <div class="section-head">
         <h2 class="section-title">Console e conteúdo</h2>
       </div>
@@ -476,9 +482,24 @@ function renderMods() {
   return '<div class="play-stack" id="mods-body"><p class="setting-desc">Carregando…</p></div>'
 }
 
+function renderCrashes(c) {
+  if (!c) return '<section class="quick-card"><p class="setting-desc">Lendo os registros do Windows…</p></section>'
+  const rows = c.crashes.slice(0, 12).map(x => `<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><span class="dot ${x.game ? 'danger' : 'hollow'}"></span><span class="setting-label">${esc(x.time)}</span><span class="file-tag">${esc(x.code)}</span></div>
+    <p class="setting-desc">${esc(x.name || 'código desconhecido')}${x.arg1 ? ' · ' + esc(x.arg1) : ''}${x.dump ? ' · ' + esc(x.dump) : ''}</p></div>
+    <div class="setting-control-cell wide"><span class="check-value ${x.game ? 'danger' : ''}">${x.game ? 'Jogo aberto' + (x.mfg === 'on' ? ' · MFG Unlocker ligado' : '') : 'Sem registro do jogo'}</span></div></div>`).join('')
+  return `<section class="quick-card"><div class="section-head"><h2 class="section-title">Telas pretas e reinícios</h2>
+      <span class="setting-desc">${c.total} nos últimos 30 dias · ${c.last7} nos últimos 7</span></div>
+    ${c.testActive ? '<div class="experimental-warning" role="note"><strong>Teste de estabilidade em andamento</strong> A geração de quadros e o MFG Unlocker estão desligados só para esta partida. Quando o jogo fechar, o launcher volta ao normal sozinho.</div>' : ''}
+    ${rows ? `<div class="flat-rows">${rows}</div>` : '<p class="setting-desc">Nenhuma queda registrada pelo Windows. </p>'}
+    <p class="setting-desc">"Jogo aberto" quer dizer que havia uma partida até 15 minutos antes do reinício. Quedas antigas podem aparecer como "sem registro" porque o jogo só guarda as duas últimas partidas.</p>
+    <div class="setting-row"><div class="setting-info"><span class="setting-label">Teste de estabilidade</span><p class="setting-desc">Abre o jogo uma vez sem geração de quadros e sem MFG Unlocker, pelo env.ini (com backup). O seu perfil e o settings.ini não mudam. Jogue uns 30 minutos: se não cair, a geração é a suspeita principal. O FPS na tela vai ser bem menor durante o teste.</p></div>
+      <div class="setting-control-cell"><button type="button" class="btn sm primary" data-action="stability-test">${icons.play}<span>Abrir o teste</span></button></div></div>
+  </section>`
+}
 function renderSystem() {
-  setHead('Sistema', 'Só leitura: o que costuma causar travadas e FPS baixo. Nada é alterado por esta página.')
+  setHead('Sistema', 'O que costuma causar travadas, FPS baixo e telas pretas, mais as ferramentas do launcher.')
   setTimeout(async () => {
+    api('/api/crashes').then(c => { state.crashes = c; const x = el('crash-card'); if (x) x.innerHTML = renderCrashes(c) })
     const r = await api('/api/pc')
     const box = el('system-body'); if (!box) return
     const groups = [...new Set(r.checks.map(c => c.group))]
@@ -489,7 +510,14 @@ function renderSystem() {
     const bad = r.checks.filter(c => c.state === 'warn' || c.state === 'danger').length
     const b = el('nav-badge-system'); if (b) { b.hidden = !bad; b.textContent = bad }
   })
-  return `<div class="play-stack" id="system-body"><p class="setting-desc">Verificando…</p></div>`
+  return `<div class="play-stack"><div id="crash-card">${renderCrashes(state.crashes)}</div>
+    <section class="quick-card"><div class="section-head"><h2 class="section-title">Ferramentas</h2></div><div class="flat-rows">
+      <div class="setting-row"><div class="setting-info"><span class="setting-label">Relatório para suporte</span><p class="setting-desc">Um .zip com os logs, a configuração, o resumo do PC, as quedas e o histórico. Sem saves; o seu nome de usuário vira %USERNAME%. Fica em optimization\relatorios.</p></div>
+        <div class="setting-control-cell"><button type="button" class="btn sm" data-action="report">${icons.download}<span>Gerar relatório</span></button></div></div>
+      <div class="setting-row"><div class="setting-info"><span class="setting-label">Atalho na área de trabalho</span><p class="setting-desc">Cria "LARP More Better" na área de trabalho, apontando para este launcher.</p></div>
+        <div class="setting-control-cell"><button type="button" class="btn sm" data-action="shortcut">${icons.external}<span>Criar atalho</span></button></div></div>
+    </div></section>
+    <div class="play-stack" id="system-body"><p class="setting-desc">Verificando…</p></div></div>`
 }
 
 function renderLogs() {
@@ -534,7 +562,7 @@ function drawLog(stick) {
 
 function renderPane() {
   for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-selected', String(b.dataset.tab === state.tab))
-  const r = { Play: renderPlay, Settings: renderSettings, Profiles: renderProfiles, Saves: renderSaves, Mods: renderMods, Runtimes: renderRuntimes, System: renderSystem, Logs: renderLogs }[state.tab] || renderPlay
+  const r = { Play: renderPlay, Settings: renderSettings, Profiles: renderProfiles, Saves: renderSaves, History: renderHistory, Mods: renderMods, Runtimes: renderRuntimes, System: renderSystem, Logs: renderLogs }[state.tab] || renderPlay
   el('pane').innerHTML = r()
   renderFacts()
   updateChrome()
@@ -712,7 +740,8 @@ function renderRuntimes() {
     <section class="quick-card">
       <div class="card-head"><h2 class="card-title">Runtimes</h2>
         <button type="button" class="btn sm" data-action="verify-runtimes"${state.verifying ? ' disabled' : ''}>${icons.shieldCheck}<span>${state.verifying ? 'Verificando…' : 'Verificar SHA-256 de todos'}</span></button></div>
-      ${r.shaderReplace ? `<div class="experimental-warning" role="note"><strong>Shaders antigos em bin\\shader-replace</strong> ${r.shaderReplace} arquivos .dxil, com shader_replace = ${esc(r.shaderReplaceMode)}. A nota da v0.6.3 diz que essa pasta é de versões antigas e que, se ficar, os shaders dela substituem os nativos e seguram o desempenho de RT e iluminação. O launcher não mexe nela sozinho.</div>` : ''}
+      ${r.shaderReplace ? `<div class="experimental-warning ok-note" role="note"><strong>bin\\shader-replace: não remova</strong> ${r.shaderReplace} shaders, com shader_replace = ${esc(r.shaderReplaceMode)}. Medido neste PC em 17/12: com shader_replace = auto, 15 fps reais; com off, 7 a 9. Deixe em auto.</div>` : r.shaderBackups?.length ? `<div class="experimental-warning" role="note"><strong>A pasta bin\\shader-replace sumiu</strong> Ela está em optimization\\backups\\${esc(r.shaderBackups[0])}. Sem ela o FPS cai pela metade neste PC.
+        <div class="warn-actions"><button type="button" class="btn sm primary" data-action="shader-restore">Trazer de volta</button></div></div>` : ''}
       ${order.map(([g, i]) => renderRuntimeRow(g, i)).join('')}
       <div class="runtimes-dir"><bdi dir="ltr" class="runtimes-dir-text">${esc(r.root)}\\bin</bdi>
         <button type="button" class="btn sm" data-action="open-path" data-path="${esc(r.root + '\\bin')}">${icons.folder}<span>Abrir pasta</span></button></div>
@@ -805,6 +834,14 @@ async function pollUpdate() {
 }
 
 // ------------------------------------------------------------------ Saves (só leitura + cópia de segurança)
+function renderSaveBackups() {
+  if (!state.saveBackups) { setTimeout(async () => { state.saveBackups = (await api('/api/save-backups')).items; if (state.tab === 'Saves') renderPaneKeep() }); return '' }
+  const b = state.saveBackups
+  return `<section class="quick-card"><div class="section-head"><h2 class="section-title">Cópias de segurança</h2><span class="setting-desc">${b.length} em optimization\backups</span></div>
+    ${b.length ? `<div class="flat-rows">${b.map(x => `<div class="setting-row"><div class="setting-info"><span class="setting-label">${esc(x.name)}</span><p class="setting-desc">Feita em ${esc(x.made)} · ${x.count} arquivos · save mais novo de ${esc(x.newest || '–')}</p></div>
+      <div class="setting-control-cell">${x.restorable ? `<button type="button" class="btn sm" data-action="saves-restore" data-name="${esc(x.name)}">${icons.revert}<span>Restaurar</span></button>` : ''}</div></div>`).join('')}</div>` : '<p class="setting-desc">Nenhuma cópia ainda. Use "Fazer cópia de segurança" abaixo.</p>'}
+    <p class="setting-desc">Restaurar troca os saves da pasta do More Better pelos da cópia. Antes, o launcher faz uma cópia nova dos saves atuais e guarda os substituídos em optimization\backups\saves-substituidos-*. Os saves do Vodka não mudam.</p></section>`
+}
 function renderSaves() {
   setHead('Saves', 'Onde ficam os seus jogos salvos. Esta página só lê; o botão de cópia faz uma cópia extra e não mexe nos originais.')
   if (!state.saves) setTimeout(async () => { state.saves = await api('/api/saves'); if (state.tab === 'Saves') renderPaneKeep() })
@@ -818,6 +855,7 @@ function renderSaves() {
       <div class="flat-rows">${eds.map(e => `<div class="setting-row"><div class="setting-info"><div class="setting-label-row"><span class="dot ${e.installed ? 'ok' : 'hollow'}"></span><span class="setting-label">${esc(e.name)}</span></div><p class="setting-desc">${e.installed ? 'Instalado neste PC' : 'Não instalado'}</p></div>
         <div class="setting-control-cell">${e.installed ? `<button type="button" class="btn sm primary" data-action="save-editor" data-id="${e.id}">${icons.external}<span>Copiar saves e abrir</span></button>` : ''}</div></div>`).join('') || '<p class="setting-desc">Procurando…</p>'}</div>
     </section>
+    ${renderSaveBackups()}
     ${s ? s.dirs.map((d, i) => `<section class="quick-card">
       <div class="section-head"><h2 class="section-title">${esc(d.name)}</h2>
         ${i === 0 ? `<button type="button" class="btn sm" data-action="saves-backup">${icons.download}<span>Fazer cópia de segurança</span></button>` : ''}
@@ -827,6 +865,45 @@ function renderSaves() {
       ${d.files.length ? `<div class="flat-rows">${d.files.map(f => `<div class="setting-row"><div class="setting-info"><span class="setting-label save-file">${esc(f.name)}</span><p class="setting-desc">${esc(f.date)} · ${esc(f.size)}</p></div></div>`).join('')}</div>` : ''}
     </section>`).join('') : '<p class="setting-desc">Lendo…</p>'}
   </div>`
+}
+
+// ------------------------------------------------------------------ histórico de partidas (v0.2)
+const setNames = { resolution: 'Resolução', upscaler: 'Upscaler', upscaler_mode: 'Modo', frame_generation: 'Geração', frame_generator: 'Gerador', fg_real: 'Geração real', mfg_unlocker: 'MFG Unlocker', global_illumination: 'Iluminação global', texture_quality: 'Texturas', draw_distance: 'Distância' }
+function fmtStart(s) { const [d, t] = s.split(' '); const [y, m, dd] = d.split('-'); return `${dd}/${m} ${t}` }
+function fpsCls(v) { return v == null ? '' : v >= 15 ? 'ok' : v >= 12 ? 'warn' : 'danger' }
+function renderHistory() {
+  setHead('Histórico', 'Cada partida aberta neste PC, com o FPS real (sem contar os quadros gerados) por tipo de cena. Marque duas para comparar.')
+  if (!state.history) setTimeout(async () => { state.history = (await api('/api/history')).items; if (state.tab === 'History') renderPaneKeep() })
+  const h = state.history
+  if (!h) return '<div class="empty-state">Lendo os logs…</div>'
+  if (!h.length) return '<div class="empty-state">Nenhuma partida ainda. Jogue uma vez e volte aqui.</div>'
+  state.cmp = (state.cmp || []).filter(id => h.some(x => x.id === id))
+  const sel = state.cmp.map(id => h.find(x => x.id === id))
+  const cmp = sel.length === 2 ? renderCompare(sel[1], sel[0]) : ''
+  return `<div class="play-stack">${cmp}
+    <section class="quick-card"><div class="section-head"><h2 class="section-title">Partidas</h2><span class="setting-desc">${h.length} no histórico · guardado em %LOCALAPPDATA%</span></div>
+    <div class="flat-rows">${h.map(x => `<div class="setting-row hist-row">
+      <div class="setting-info"><div class="setting-label-row">
+        <label class="hist-pick"><input type="checkbox" data-cmp="${esc(x.id)}"${state.cmp.includes(x.id) ? ' checked' : ''}></label>
+        <span class="setting-label">${esc(fmtStart(x.start))}</span><span class="file-tag">${x.minutes} min</span>
+        ${x.settings.fg_real ? `<span class="file-tag">${esc(x.settings.fg_real)}</span>` : ''}${x.settings.resolution ? `<span class="file-tag">${esc(x.settings.resolution)}</span>` : ''}${x.settings.upscaler ? `<span class="file-tag">${esc(x.settings.upscaler)} ${esc(x.settings.upscaler_mode || '')}</span>` : ''}</div>
+        <p class="setting-desc">${x.buckets.filter(b => b.count).map(b => `${esc(b.name)} <b class="check-value ${fpsCls(b.fps)}">${b.fps}</b>`).join(' · ')}${x.hitches ? ` · ${x.hitches} engasgos` : ''}</p>
+        <input class="hist-note" data-note="${esc(x.id)}" placeholder="Anotação (ex.: testei texturas altas)" value="${esc(x.note || '')}" maxlength="200"></div>
+      <div class="setting-control-cell hist-nums"><span class="hist-big check-value ${fpsCls(x.avg)}">${x.avg}</span><small>média · 5% piores ${x.low}</small></div>
+    </div>`).join('')}</div></section></div>`
+}
+function renderCompare(a, b) {
+  const keys = [...new Set([...Object.keys(a.settings), ...Object.keys(b.settings)])]
+  const d = (x, y) => { if (x == null || y == null) return ''; const v = Math.round((y - x) * 10) / 10; return `<span class="check-value ${v > 0 ? 'ok' : v < 0 ? 'danger' : ''}">${v > 0 ? '+' : ''}${v}</span>` }
+  const row = (n, x, y, delta = '') => `<tr><td>${n}</td><td>${x ?? '–'}</td><td>${y ?? '–'}</td><td>${delta}</td></tr>`
+  return `<section class="quick-card"><div class="section-head"><h2 class="section-title">Comparação</h2><button type="button" class="btn sm ghost" data-action="cmp-clear">Limpar</button></div>
+    <table class="diff-table cmp-table"><thead><tr><th></th><th>${esc(fmtStart(a.start))}</th><th>${esc(fmtStart(b.start))}</th><th>Diferença</th></tr></thead><tbody>
+    ${row('<b>FPS real médio</b>', a.avg, b.avg, d(a.avg, b.avg))}${row('5% piores', a.low, b.low, d(a.low, b.low))}
+    ${a.buckets.map((x, i) => row(esc(x.name), x.fps, b.buckets[i].fps, d(x.fps, b.buckets[i].fps))).join('')}
+    ${row('Engasgos', a.hitches, b.hitches)}${row('Duração', a.minutes + ' min', b.minutes + ' min')}
+    ${keys.map(k => { const x = a.settings[k], y = b.settings[k]; return `<tr${x !== y ? ' class="cmp-diff"' : ''}><td>${esc(setNames[k] || k)}</td><td>${esc(x ?? '–')}</td><td>${esc(y ?? '–')}</td><td>${x !== y ? 'mudou' : ''}</td></tr>` }).join('')}
+    </tbody></table>
+    <p class="setting-desc">Média por amostra de ~5 s com mais de 500 draws (fora de menus e telas de carregamento). Cenas diferentes mudam o resultado: compare partidas no mesmo lugar do mapa.</p></section>`
 }
 
 // ------------------------------------------------------------------ sincronia com o F10
@@ -905,6 +982,11 @@ async function onClick(e) {
   if (t.dataset.tab) { el('update-menu')?.hidePopover?.(); state.tab = t.dataset.tab; localStorage.setItem('mb-tab', state.tab); hideNotice(); renderPane(); el('canvas').scrollTop = 0; return }
   if (t.dataset.jump) { state.tab = 'Settings'; state.section = t.dataset.jump; state.search = ''; localStorage.setItem('mb-tab', 'Settings'); localStorage.setItem('mb-section', state.section); renderPane(); return }
   if (t.dataset.settingsTab) { state.section = t.dataset.settingsTab; state.search = ''; const s = el('setting-search'); if (s) s.value = ''; localStorage.setItem('mb-section', state.section); refreshSettingsContent(); return }
+  if (t.dataset.onplay) {
+    state.boot.onPlay = t.dataset.onplay
+    for (const b of document.querySelectorAll('[data-onplay]')) b.setAttribute('aria-checked', String(b === t))
+    await api('/api/on-play', { mode: t.dataset.onplay }); return
+  }
   if (t.dataset.themePick) {
     state.boot.look.theme = t.dataset.themePick; document.documentElement.dataset.theme = t.dataset.themePick
     for (const b of document.querySelectorAll('[data-theme-pick]')) b.setAttribute('aria-pressed', String(b === t))
@@ -941,7 +1023,7 @@ async function onClick(e) {
   else if (a === 'play-kero') {
     if (Object.keys(state.pending).length && !(await doSave())) return
     const r = await api('/api/play-kerosene', { on: t.dataset.on === '1' })
-    if (!r.ok) showNotice(r.message, true); else showNotice('Abrindo o jogo sem o Kerosene (mods\\Kerosene.asi virou .off). Para voltar a usar, ligue o Kerosene na aba Mods ou use Jogar com o switch ligado.')
+    if (!r.ok) showNotice(r.message, true); else { showNotice('Abrindo o jogo sem o Kerosene (mods\\Kerosene.asi virou .off). Para voltar a usar, ligue o Kerosene na aba Mods ou use Jogar com o switch ligado.'); afterLaunch() }
     pollStatus()
   }
   else if (a === 'review-update') { el('update-menu')?.hidePopover?.(); installRelease(t.dataset.tag) }
@@ -969,7 +1051,24 @@ async function onClick(e) {
   }
   else if (a === 'open-path') await api('/api/open-path', { path: t.dataset.path })
   else if (a === 'open-url') { el('update-menu')?.hidePopover?.(); await api('/api/open-url', { url: t.dataset.url }) }
-  else if (a === 'saves-backup') { const r = await api('/api/saves/backup'); showNotice(r.message, !r.ok) }
+  else if (a === 'saves-backup') { const r = await api('/api/saves/backup'); showNotice(r.message, !r.ok); state.saveBackups = null; renderPaneKeep() }
+  else if (a === 'saves-restore') {
+    const x = state.saveBackups.find(v => v.name === t.dataset.name)
+    if (!(await confirmDialog('Restaurar estes saves?', `<p>Os saves da pasta do More Better passam a ser os de <b>${esc(x.name)}</b> (save mais novo de ${esc(x.newest)}).</p><p>Antes disso o launcher faz uma cópia nova dos saves de agora, e os que saírem da pasta ficam em optimization\\backups. Com o jogo fechado.</p>`, 'Restaurar'))) return
+    const r = await api('/api/saves/restore', { name: x.name }); showNotice(r.message, !r.ok); state.saveBackups = null; state.saves = null; renderPaneKeep()
+  }
+  else if (a === 'cmp-clear') { state.cmp = []; renderPaneKeep() }
+  else if (a === 'stability-test') {
+    if (!(await confirmDialog('Abrir o teste de estabilidade?', '<p>O jogo abre sem geração de quadros e sem MFG Unlocker, só nesta partida. O FPS na tela vai cair bastante; é esperado.</p><p>Jogue uns 30 minutos. Quando fechar o jogo, o launcher volta tudo ao normal. Se o PC não cair, a geração de quadros é a suspeita principal.</p>', 'Abrir o jogo'))) return
+    const r = await api('/api/stability-test'); showNotice(r.ok ? 'Teste aberto. Feche o jogo quando terminar.' : r.message, !r.ok); state.crashes = null; if (r.ok) afterLaunch()
+  }
+  else if (a === 'report') { t.disabled = true; const r = await api('/api/report'); t.disabled = false; showNotice(r.message, !r.ok); if (r.ok) api('/api/open-path', { path: r.path.replace(/\\[^\\]+$/, '') }) }
+  else if (a === 'shortcut') { const r = await api('/api/shortcut'); showNotice(r.message, !r.ok) }
+  else if (a === 'shader-restore') {
+    const back = true
+    if (!(await confirmDialog(back ? 'Trazer os shaders antigos de volta?' : 'Mover os shaders antigos?', back ? '<p>A pasta volta para bin\\shader-replace e o jogo volta a usar esses shaders na próxima partida.</p>' : '<p>A pasta bin\\shader-replace vai para optimization\\backups. Na próxima partida o jogo usa os shaders nativos da v0.6.3. Dá para trazer de volta aqui mesmo.</p><p>O efeito no FPS ainda não foi medido neste PC: compare no Histórico depois de jogar.</p>', back ? 'Trazer de volta' : 'Mover'))) return
+    const r = await api('/api/shader-replace', { restore: back }); showNotice(r.message, !r.ok); state.runtimes = null; renderPaneKeep()
+  }
   else if (a === 'bind-discard') { state.bindPending = {}; refreshSettingsContent() }
   else if (a === 'bind-save') {
     const ch = { ...state.bindPending }
@@ -990,7 +1089,7 @@ async function onClick(e) {
     }
     const r = await api('/api/play')
     if (!r.ok) showNotice(r.message, true)
-    else showNotice('Abrindo o jogo pelo bin\\launch.ps1 (' + (effective('special:console') === 's' ? 'Series S' : 'Series X') + ', sem preset automático). A janela preta do More Better mostra o andamento.')
+    else { showNotice('Abrindo o jogo pelo bin\\launch.ps1 (' + (effective('special:console') === 's' ? 'Series S' : 'Series X') + ', sem preset automático). A janela preta do More Better mostra o andamento.'); afterLaunch() }
     pollStatus()
   }
   else if (a === 'clear-search') { state.search = ''; el('setting-search').value = ''; refreshSettingsContent() }
@@ -1055,7 +1154,13 @@ async function onChange(e) {
   if (t.dataset.addons) { setValue('opt:owned_addons', t.checked ? state.boot.addonIds : 'none'); return }
   if (t.dataset.applyProfile) { await applyProfile(t.value); return }
   if (t.dataset.log) { state.logName = t.value; loadLog(); return }
-  if (t.dataset.look) { state.boot.look[t.dataset.look] = t.value; await api('/api/look', { [t.dataset.look]: t.value }); showNotice('Salvo. Vale na próxima vez que abrir o jogo por este launcher.'); return }
+  if (t.dataset.cmp) {
+    state.cmp = (state.cmp || []).filter(x => x !== t.dataset.cmp)
+    if (t.checked) { state.cmp.push(t.dataset.cmp); if (state.cmp.length > 2) state.cmp.shift() }
+    renderPaneKeep(); return
+  }
+  if (t.dataset.note != null) { await api('/api/history/note', { id: t.dataset.note, note: t.value }); const x = state.history?.find(v => v.id === t.dataset.note); if (x) x.note = t.value; return }
+  if (t.dataset.look) { state.boot.look[t.dataset.look] = t.value; await api('/api/look', { [t.dataset.look]: t.value }); showNotice('Salvo. Vale na próxima partida aberta por este launcher (fica no env.ini, com backup).'); return }
   if (t.id === 'log-auto') { state.logAuto = t.checked; return }
   if (t.dataset.modToggle) { const r = await api('/api/mod/toggle', { name: t.dataset.modToggle, on: t.checked }); showNotice(r.message, !r.ok); if (!r.ok) t.checked = !t.checked; return }
   if (t.dataset.upd) { state.boot.updates[t.dataset.upd] = t.checked; await api('/api/update/config', { [t.dataset.upd]: t.checked }); return }
@@ -1089,6 +1194,24 @@ document.addEventListener('keydown', e => {
 })
 window.addEventListener('beforeunload', e => { if (Object.keys(state.pending).length) { e.preventDefault(); e.returnValue = '' } })
 
+// Depois de abrir o jogo: espera o larp.exe aparecer, devolve o env.ini ao normal (o teste vale só para esta partida)
+// e fecha ou minimiza esta janela, para o launcher não disputar memória e processador com o jogo.
+async function afterLaunch() {
+  if (state.launching) return
+  state.launching = true
+  try {
+    for (let i = 0; i < 90; i++) {
+      await new Promise(r => setTimeout(r, 2000))
+      const s = await api('/api/status').catch(() => null)
+      if (s?.gameRunning) {
+        await api('/api/after-start').catch(() => null)
+        const m = state.boot.onPlay
+        if (window.MB_HOST === 'webview2') { if (m === 'close') hostSend('close'); else if (m === 'minimize') hostSend('min') }
+        return
+      }
+    }
+  } finally { state.launching = false }
+}
 async function pollStatus() {
   try {
     state.status = await api('/api/status')

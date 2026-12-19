@@ -28,7 +28,7 @@ $GameIni = Join-Path $Root 'data\7952987A\settings.ini'
 $ConfigPath = Join-Path $Here 'launcher-config.json'
 $BackupRoot = Join-Path $Root 'optimization\backups'
 # Versão deste launcher; as atualizações dele vêm das releases do repositório abaixo.
-$LauncherVersion = '0.1.0'
+$LauncherVersion = '1.0.0'
 $LauncherRepo = 'Tevinxzz/larp-morebetter-launcher'
 try { $old = Join-Path $Root 'LARP-MoreBetter-Launcher.exe.old'; if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } } catch { }
 $AddonIds = '9PN4LLBR8RCH,9PLVSSH8849X'
@@ -364,15 +364,38 @@ function Save-Pending {
 $PanelColors = @('black', 'plum', 'graphite', 'navy', 'petrol', 'forest', 'wine', 'violet', 'brown', 'midnight')
 $PanelCorners = @('top-left', 'top-right', 'bottom-left', 'bottom-right')
 $Themes = @('ember', 'obsidian', 'paper', 'zinc', 'chalk', 'ink')
-function Start-Game {
+# env.ini: o launch.ps1 do More Better apaga as variáveis LARP_* que não conhece e lê o env.ini por último
+# ("NAME = value"). O launcher escreve só o bloco entre as marcas abaixo; o resto do arquivo fica intacto.
+$EnvIni = Join-Path $Root 'env.ini'
+$EnvMarkA = '# >>> LARP-MoreBetter-Launcher (gerado pelo launcher)'
+$EnvMarkB = '# <<< LARP-MoreBetter-Launcher'
+function Set-EnvIniBlock($values) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $inside = $false
+    if (Test-Path -LiteralPath $EnvIni) {
+        foreach ($l in [IO.File]::ReadAllLines($EnvIni)) {
+            if ($l -eq $EnvMarkA) { $inside = $true; continue }
+            if ($l -eq $EnvMarkB) { $inside = $false; continue }
+            if (-not $inside) { $lines.Add($l) }
+        }
+    }
+    while ($lines.Count -and -not $lines[$lines.Count - 1].Trim()) { $lines.RemoveAt($lines.Count - 1) }
+    if ($values.Count) { $lines.Add(''); $lines.Add($EnvMarkA); foreach ($k in $values.Keys) { $lines.Add("$k = $($values[$k])") }; $lines.Add($EnvMarkB) }
+    $new = ($lines -join "`r`n") + "`r`n"
+    $old = $(if (Test-Path -LiteralPath $EnvIni) { [IO.File]::ReadAllText($EnvIni) } else { '' })
+    if ($new -eq $old) { return }
+    $bak = Join-Path $BackupRoot ("launcher-mb-envini-" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+    if (Test-Path -LiteralPath $EnvIni) { New-Item -ItemType Directory -Force -Path $bak | Out-Null; Copy-Item -LiteralPath $EnvIni -Destination $bak }
+    [IO.File]::WriteAllText($EnvIni, $new, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Start-Game([switch]$Test) {
     $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$LaunchPs1`"", '-NoAutoPreset')
     if ($script:Current['special:console'] -eq 's') { $args2 += '-SeriesS' }
-    # Cor e canto do painel de desempenho (F9): variáveis LARP_PANEL_COLOR e LARP_PANEL_CORNER que o larp.exe lê,
-    # com os valores que ele mesmo lista. Só valem para a partida aberta por aqui; nenhum arquivo é gravado.
-    foreach ($pair in @(@('LARP_PANEL_COLOR', [string]$script:Cfg.panelColor, $PanelColors), @('LARP_PANEL_CORNER', [string]$script:Cfg.panelCorner, $PanelCorners))) {
-        if ($pair[2] -contains $pair[1]) { [Environment]::SetEnvironmentVariable($pair[0], $pair[1], 'Process') }
-        else { [Environment]::SetEnvironmentVariable($pair[0], $null, 'Process') }
-    }
+    $extra = Get-LookEnv
+    if ($Test) { $extra['LARP_FRAME_GENERATION'] = 'off'; $extra['LARP_MFG_UNLOCKER'] = '0' }
+    $script:Cfg | Add-Member -NotePropertyName stabilityTest -NotePropertyValue ([bool]$Test) -Force
+    Save-LauncherConfig $script:Cfg
+    Set-EnvIniBlock $extra
     Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WorkingDirectory $Root
 }
 
@@ -789,9 +812,254 @@ function Get-SyncState {
     [ordered]@{ changed = $false }
 }
 
+
+# ================================================================ v0.2
+$HistoryFile = Join-Path $StateDir 'history.json'
+
+# Resumo de uma partida a partir de um par play.log / play.log.err (o FPS real vem das linhas larp_gpu::host).
+function Get-LogSummary([string]$errPath, [string]$logPath) {
+    if (-not (Test-Path -LiteralPath $errPath)) { return $null }
+    $it = Get-Item -LiteralPath $errPath
+    $rows = New-Object System.Collections.Generic.List[object]
+    $esc = [char]27
+    $fs = [IO.File]::Open($errPath, 'Open', 'Read', 'ReadWrite, Delete')
+    try { $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8); $text = $sr.ReadToEnd() } finally { $fs.Close() }
+    foreach ($l in $text.Split("`n")) {
+        if ($l.IndexOf(' fps, ') -lt 0) { continue }
+        $c = $l -replace "$esc\[[0-9;]*m", ''
+        if ($c -match '^(\S+)\s.*larp_gpu::host:\s*([\d.]+) fps, ([\d.]+) ms/frame.*?, (\d+) draws/frame') {
+            $rows.Add([pscustomobject]@{ t = $Matches[1]; fps = [double]$Matches[2]; draws = [int]$Matches[4] })
+        }
+    }
+    $hitches = ([regex]::Matches($text, 'hitch: frame interval exceeded')).Count
+    $play = @($rows | Where-Object { $_.draws -ge 500 })
+    if (-not $play.Count) { return $null }
+    $set = [ordered]@{}
+    if ($logPath -and (Test-Path -LiteralPath $logPath)) {
+        $log = [IO.File]::ReadAllText($logPath) -replace "$esc\[[0-9;]*m", ''
+        $m = [regex]::Match($log, '(?m)^settings\s+.*?options set: (.*)$')
+        if ($m.Success) {
+            foreach ($k in @('resolution', 'upscaler', 'upscaler_mode', 'frame_generation', 'frame_generator', 'global_illumination', 'texture_quality', 'draw_distance')) {
+                $v = [regex]::Match($m.Groups[1].Value, "(?:^|, )$k=([^,]+)"); if ($v.Success) { $set[$k] = $v.Groups[1].Value.Trim() }
+            }
+        }
+        $fg = [regex]::Match($log, 'frame generation by (\S+) at the start, \d+ generated to each frame \((\d+)x\)')
+        if ($fg.Success) { $set['fg_real'] = "$($fg.Groups[1].Value) $($fg.Groups[2].Value)x" }
+        $set['mfg_unlocker'] = $(if ($log -match 'MFG Unlocker') { 'on' } else { 'off' })
+    }
+    $b = foreach ($x in @(@(500, 3000, 'Leve'), @(3000, 5000, 'Média'), @(5000, 7000, 'Pesada'), @(7000, [int]::MaxValue, 'Muito pesada'))) {
+        $y = @($play | Where-Object { $_.draws -ge $x[0] -and $_.draws -lt $x[1] })
+        [ordered]@{ name = $x[2]; count = $y.Count; fps = $(if ($y.Count) { [Math]::Round(($y | Measure-Object fps -Average).Average, 1) } else { $null }) }
+    }
+    $start = ([datetime]$rows[0].t).ToLocalTime(); $end = ([datetime]$rows[$rows.Count - 1].t).ToLocalTime()
+    [ordered]@{
+        id = "$($it.CreationTimeUtc.Ticks)-$($it.Length)"
+        start = $start.ToString('yyyy-MM-dd HH:mm'); minutes = [Math]::Round(($end - $start).TotalMinutes)
+        avg = [Math]::Round(($play | Measure-Object fps -Average).Average, 1)
+        low = [Math]::Round(($play | Sort-Object fps | Select-Object -First ([Math]::Max(1, [int]($play.Count * 0.05))) | Measure-Object fps -Average).Average, 1)
+        samples = $play.Count; hitches = $hitches; buckets = @($b); settings = $set; note = ''
+    }
+}
+function Get-History {
+    $list = New-Object System.Collections.Generic.List[object]
+    if (Test-Path -LiteralPath $HistoryFile) { try { $j = Get-Content -LiteralPath $HistoryFile -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($h in $j) { $list.Add($h) } } catch { } }
+    $ids = @($list | ForEach-Object { $_.id })
+    $added = $false
+    $live = Test-GameRunning
+    foreach ($p in @(@('logs\play.log.err.prev', 'logs\play.log.prev'), @('logs\play.log.err', 'logs\play.log'))) {
+        if ($live -and $p[0] -eq 'logs\play.log.err') { continue }  # partida em andamento entra quando o jogo fechar
+        try {
+            $s = Get-LogSummary (Join-Path $Root $p[0]) (Join-Path $Root $p[1])
+            if ($s -and $ids -notcontains $s.id) { $list.Add([pscustomobject]$s); $added = $true }
+        } catch { }
+    }
+    $sorted = [object[]]@($list | Sort-Object { $_.start } -Descending | Select-Object -First 200)
+    if ($added) {
+        [void](New-Item -ItemType Directory -Force -Path $StateDir)
+        [IO.File]::WriteAllText($HistoryFile, (ConvertTo-Json -InputObject $sorted -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+    }
+    $sorted
+}
+function Set-HistoryNote([string]$id, [string]$note) {
+    $h = Get-History
+    foreach ($x in $h) { if ($x.id -eq $id) { $x | Add-Member -NotePropertyName note -NotePropertyValue $note.Substring(0, [Math]::Min(200, $note.Length)) -Force } }
+    [IO.File]::WriteAllText($HistoryFile, (ConvertTo-Json -InputObject @($h) -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+    @{ ok = $true }
+}
+
+# Quedas do Windows (tela azul / tela preta com reinício): evento 1001 do relatório de erros do sistema.
+$BugNames = @{ '0x00000139' = 'KERNEL_SECURITY_CHECK_FAILURE'; '0x0000007e' = 'SYSTEM_THREAD_EXCEPTION_NOT_HANDLED'; '0x00000116' = 'VIDEO_TDR_FAILURE'; '0x00000117' = 'VIDEO_TDR_TIMEOUT'; '0x0000000a' = 'IRQL_NOT_LESS_OR_EQUAL'; '0x000000d1' = 'DRIVER_IRQL_NOT_LESS_OR_EQUAL'; '0x00000050' = 'PAGE_FAULT_IN_NONPAGED_AREA'; '0x0000001a' = 'MEMORY_MANAGEMENT'; '0x00000124' = 'WHEA_UNCORRECTABLE_ERROR'; '0x0000003b' = 'SYSTEM_SERVICE_EXCEPTION'; '0x00000119' = 'VIDEO_SCHEDULER_INTERNAL_ERROR'; '0x0000010e' = 'VIDEO_MEMORY_MANAGEMENT_INTERNAL' }
+function Get-Crashes {
+    $ev = @()
+    try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1001; ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; StartTime = (Get-Date).AddDays(-30) } -ErrorAction Stop) } catch { }
+    $hist = @(Get-History)
+    $dumps = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'Minidump') -Filter *.dmp -File -ErrorAction SilentlyContinue)
+    $list = foreach ($e in $ev) {
+        $code = ''
+        $m = [regex]::Match([string]$e.Message, '0x[0-9a-fA-F]{8}')
+        if ($m.Success) { $code = $m.Value.ToLowerInvariant() } elseif ($e.Properties.Count) { $code = ([string]$e.Properties[0].Value).ToLowerInvariant() }
+        $arg1 = [regex]::Match([string]$e.Message, '0x[0-9a-fA-F]{8} \((0x[0-9a-fA-F]+)')
+        # O jogo estava aberto? Uma partida do histórico que terminou até 15 min antes, ou um log gravado nesse intervalo.
+        $t = $e.TimeCreated
+        $game = $false; $mfg = ''
+        foreach ($h in $hist) {
+            $s = [datetime]::ParseExact([string]$h.start, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture); $f = $s.AddMinutes([double]$h.minutes)
+            if ($t -ge $s -and $t -le $f.AddMinutes(15)) { $game = $true; $mfg = [string]$h.settings.mfg_unlocker }
+        }
+        if (-not $game) {
+            foreach ($l in @(Get-ChildItem -LiteralPath (Join-Path $Root 'logs') -Filter 'play*.log*' -File -ErrorAction SilentlyContinue)) {
+                if ($l.LastWriteTime -le $t -and $l.LastWriteTime -ge $t.AddMinutes(-15)) { $game = $true }
+            }
+        }
+        $dmp = @($dumps | Where-Object { [Math]::Abs(($_.LastWriteTime - $t).TotalMinutes) -lt 10 }) | Select-Object -First 1
+        [ordered]@{ time = $t.ToString('dd/MM/yyyy HH:mm'); code = $code; name = [string]$BugNames[$code]; arg1 = $(if ($arg1.Success) { $arg1.Groups[1].Value } else { '' }); game = $game; mfg = $mfg; dump = $(if ($dmp) { $dmp.Name } else { '' }) }
+    }
+    $list = @($list)
+    [ordered]@{
+        crashes = $list; total = $list.Count; withGame = @($list | Where-Object { $_.game }).Count
+        last7 = @($ev | Where-Object { $_.TimeCreated -ge (Get-Date).AddDays(-7) }).Count
+        testActive = [bool]$script:Cfg.stabilityTest
+    }
+}
+
+# Teste de estabilidade: uma partida sem geração de quadros e sem MFG Unlocker, pelo env.ini (o perfil não muda).
+function Restore-AfterTest {
+    if ($script:Cfg.stabilityTest -and -not (Test-GameRunning)) {
+        $script:Cfg | Add-Member -NotePropertyName stabilityTest -NotePropertyValue $false -Force
+        Save-LauncherConfig $script:Cfg
+        Set-EnvIniBlock (Get-LookEnv)
+    }
+}
+function Get-LookEnv {
+    $e = [ordered]@{}
+    if ($PanelColors -contains [string]$script:Cfg.panelColor) { $e['LARP_PANEL_COLOR'] = [string]$script:Cfg.panelColor }
+    if ($PanelCorners -contains [string]$script:Cfg.panelCorner) { $e['LARP_PANEL_CORNER'] = [string]$script:Cfg.panelCorner }
+    $e
+}
+
+# bin\shader-replace: mover para o backup e trazer de volta.
+function Move-ShaderReplace([bool]$restore) {
+    if (Test-GameRunning) { return @{ ok = $false; message = 'Feche o jogo antes.' } }
+    $dir = Join-Path $Bin 'shader-replace'
+    if (-not $restore) {
+        if (-not (Test-Path -LiteralPath $dir)) { return @{ ok = $false; message = 'A pasta bin\shader-replace não existe.' } }
+        $dst = Join-Path $BackupRoot ("shader-replace-" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+        [void](New-Item -ItemType Directory -Force -Path $BackupRoot)
+        Move-Item -LiteralPath $dir -Destination $dst
+        return @{ ok = $true; message = "Pasta movida para $dst. Na próxima partida o jogo usa os shaders nativos." }
+    }
+    if (Test-Path -LiteralPath $dir) { return @{ ok = $false; message = 'A pasta bin\shader-replace já existe.' } }
+    $src = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Filter 'shader-replace-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending) | Select-Object -First 1
+    if (-not $src) { return @{ ok = $false; message = 'Nenhuma cópia da pasta em optimization\backups.' } }
+    Move-Item -LiteralPath $src.FullName -Destination $dir
+    @{ ok = $true; message = "Pasta trazida de volta de $($src.Name)." }
+}
+function Get-ShaderReplaceBackups { @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Filter 'shader-replace-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { $_.Name }) }
+
+# Saves: listar as cópias de segurança e restaurar uma (com uma cópia nova dos saves atuais antes).
+# Cópias feitas pelo launcher têm os saves na raiz; a cópia manual de 09/12 tem oficial\saves e acontese\saves.
+function Get-SaveBackupRoot([string]$dir) {
+    foreach ($s in @('oficial\saves', 'saves')) { $p = Join-Path $dir $s; if (Test-Path -LiteralPath $p) { return $p } }
+    $dir
+}
+function Get-SaveBackups {
+    @(Get-ChildItem -LiteralPath $BackupRoot -Directory -Filter 'saves-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object {
+        $root = Get-SaveBackupRoot $_.FullName
+        $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue)
+        $newest = @($files | Sort-Object LastWriteTime -Descending) | Select-Object -First 1
+        [ordered]@{ name = $_.Name; made = $_.CreationTime.ToString('dd/MM/yyyy HH:mm'); count = $files.Count; newest = $(if ($newest) { $newest.LastWriteTime.ToString('dd/MM/yyyy HH:mm') } else { '' }); restorable = ($_.Name -match '^saves-\d{8}-\d{6}$' -and $files.Count -gt 0) }
+    })
+}
+function Restore-Saves([string]$name) {
+    if (Test-GameRunning) { return @{ ok = $false; message = 'Feche o jogo antes de restaurar saves.' } }
+    if ($name -notmatch '^saves-\d{8}-\d{6}$') { return @{ ok = $false; message = 'Cópia inválida.' } }
+    $src = Join-Path $BackupRoot $name
+    if (-not (Test-Path -LiteralPath $src)) { return @{ ok = $false; message = 'Cópia não encontrada.' } }
+    $src = Get-SaveBackupRoot $src
+    $dst = Join-Path $Root 'data\7952987A\saves'
+    $b = Backup-Saves
+    if (-not $b.ok -and (Test-Path -LiteralPath $dst)) { return $b }
+    $keep = Join-Path $BackupRoot ("saves-substituidos-" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+    if (Test-Path -LiteralPath $dst) { Move-Item -LiteralPath $dst -Destination $keep }
+    Copy-Item -LiteralPath $src -Destination $dst -Recurse
+    @{ ok = $true; message = "Saves restaurados de $name. Os que estavam na pasta foram para $keep." }
+}
+
+# Relatório para suporte: logs e configuração num .zip, sem saves; o caminho do usuário vira %USERPROFILE%.
+function New-SupportReport {
+    $outDir = Join-Path $Root 'optimization\relatorios'
+    [void](New-Item -ItemType Directory -Force -Path $outDir)
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+    $tmp = Join-Path $env:TEMP "larp-mb-report-$stamp"
+    [void](New-Item -ItemType Directory -Force -Path $tmp)
+    $esc = [char]27
+    $files = @('BUILD.txt', 'options.ini', 'launcher.ini', 'env.ini', 'bindings.ini', 'data\7952987A\settings.ini', 'logs\launch.log', 'logs\system.log', 'logs\session.json') +
+        @(Get-ChildItem -LiteralPath (Join-Path $Root 'logs') -Filter 'play*.log*' -File -ErrorAction SilentlyContinue | ForEach-Object { "logs\$($_.Name)" })
+    foreach ($f in $files) {
+        $p = Join-Path $Root $f
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $t = Join-Path $tmp $f; [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $t))
+        $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite, Delete')
+        try { $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8); $text = $sr.ReadToEnd() } finally { $fs.Close() }
+        $text = ($text -replace "$esc\[[0-9;]*m", '').Replace($env:USERPROFILE, '%USERPROFILE%').Replace($env:USERNAME, '%USERNAME%')
+        [IO.File]::WriteAllText($t, $text, (New-Object System.Text.UTF8Encoding($false)))
+    }
+    $sys = New-Object System.Text.StringBuilder
+    [void]$sys.AppendLine("Launcher v$LauncherVersion · More Better $(Get-InstalledVersion) · $(Get-Date -Format 'dd/MM/yyyy HH:mm')")
+    foreach ($c in (Get-PcChecks)) { [void]$sys.AppendLine("[$($c.group)] $($c.name): $($c.value)".Replace($env:USERPROFILE, '%USERPROFILE%')) }
+    $cr = Get-Crashes
+    [void]$sys.AppendLine("`nQuedas do Windows (30 dias): $($cr.total), com o jogo aberto: $($cr.withGame)")
+    foreach ($c in $cr.crashes) { [void]$sys.AppendLine("  $($c.time) $($c.code) $($c.name) arg1=$($c.arg1) jogo=$($c.game) mfg=$($c.mfg)") }
+    [void]$sys.AppendLine("`nHistórico de partidas:")
+    foreach ($h in @(Get-History | Select-Object -First 20)) { [void]$sys.AppendLine("  $($h.start) $($h.minutes) min · média $($h.avg) fps · 5% piores $($h.low) · $(($h.settings.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')") }
+    [IO.File]::WriteAllText((Join-Path $tmp 'sistema.txt'), $sys.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    $zip = Join-Path $outDir "relatorio-$stamp.zip"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($tmp, $zip)
+    Remove-Item -LiteralPath $tmp -Recurse -Force
+    @{ ok = $true; path = $zip; message = "Relatório salvo em $zip. Não tem saves; o seu nome de usuário foi trocado por %USERNAME%." }
+}
+
+# Atalho na área de trabalho para o launcher.
+function New-DesktopShortcut {
+    $exe = Join-Path $Root 'LARP-MoreBetter-Launcher.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { return @{ ok = $false; message = 'LARP-MoreBetter-Launcher.exe não encontrado.' } }
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LARP More Better.lnk'
+    $sh = New-Object -ComObject WScript.Shell
+    $s = $sh.CreateShortcut($lnk); $s.TargetPath = $exe; $s.WorkingDirectory = $Root; $s.IconLocation = "$exe,0"; $s.Description = 'LARP More Better Launcher'; $s.Save()
+    @{ ok = $true; message = "Atalho criado: $lnk" }
+}
+
 function Invoke-ApiExtra([string]$path, $body) {
     switch ($path) {
-        '/api/sync' { return (Get-SyncState) }
+        '/api/sync' { if (-not (Test-GameRunning)) { Restore-AfterTest }; return (Get-SyncState) }
+        '/api/history' { return @{ items = @(Get-History) } }
+        '/api/history/note' { return (Set-HistoryNote ([string]$body.id) ([string]$body.note)) }
+        '/api/crashes' { return (Get-Crashes) }
+        '/api/after-start' {
+            # O jogo já leu o env.ini: o teste de estabilidade vale só para esta partida.
+            if ($script:Cfg.stabilityTest) {
+                $script:Cfg | Add-Member -NotePropertyName stabilityTest -NotePropertyValue $false -Force
+                $script:Cfg | Add-Member -NotePropertyName lastTest -NotePropertyValue ((Get-Date).ToString('dd/MM/yyyy HH:mm')) -Force
+                Save-LauncherConfig $script:Cfg
+                Set-EnvIniBlock (Get-LookEnv)
+            }
+            return @{ ok = $true }
+        }
+        '/api/on-play' {
+            if (@('close', 'minimize', 'keep') -contains [string]$body.mode) { $script:Cfg | Add-Member -NotePropertyName onPlay -NotePropertyValue ([string]$body.mode) -Force; Save-LauncherConfig $script:Cfg }
+            return @{ ok = $true }
+        }
+        '/api/stability-test' {
+            if (Test-GameRunning) { return @{ ok = $false; message = 'O jogo já está aberto.' } }
+            Start-Game -Test
+            return @{ ok = $true }
+        }
+        '/api/shader-replace' { $r = Move-ShaderReplace ([bool]$body.restore); $r['backups'] = @(Get-ShaderReplaceBackups); return $r }
+        '/api/save-backups' { return @{ items = @(Get-SaveBackups) } }
+        '/api/saves/restore' { return (Restore-Saves ([string]$body.name)) }
+        '/api/report' { return (New-SupportReport) }
+        '/api/shortcut' { return (New-DesktopShortcut) }
         '/api/look' {
             if ($Themes -contains [string]$body.theme) { $script:Cfg | Add-Member -NotePropertyName uiTheme -NotePropertyValue ([string]$body.theme) -Force }
             if ($null -ne $body.panelColor) { $script:Cfg | Add-Member -NotePropertyName panelColor -NotePropertyValue $(if ($PanelColors -contains [string]$body.panelColor) { [string]$body.panelColor } else { 'game' }) -Force }
@@ -827,7 +1095,7 @@ function Invoke-ApiExtra([string]$path, $body) {
             return @{ ok = $true; kerosene = (Get-KeroseneState) }
         }
         '/api/perf' { return (Get-LivePerf) }
-        '/api/runtimes' { return @{ groups = @(Get-Runtimes ([bool]$body.verify)); sums = (Test-Path -LiteralPath (Join-Path $Root 'SHA256SUMS.txt')); version = (Get-InstalledVersion); shaderReplace = @(Get-ChildItem -LiteralPath (Join-Path $Bin 'shader-replace') -Filter *.dxil -File -ErrorAction SilentlyContinue).Count; shaderReplaceMode = [string]$script:Current['opt:shader_replace']; root = $Root } }
+        '/api/runtimes' { return @{ groups = @(Get-Runtimes ([bool]$body.verify)); sums = (Test-Path -LiteralPath (Join-Path $Root 'SHA256SUMS.txt')); version = (Get-InstalledVersion); shaderReplace = @(Get-ChildItem -LiteralPath (Join-Path $Bin 'shader-replace') -Filter *.dxil -File -ErrorAction SilentlyContinue).Count; shaderReplaceMode = [string]$script:Current['opt:shader_replace']; shaderBackups = @(Get-ShaderReplaceBackups); root = $Root } }
         '/api/runtimes/repair' { return (Repair-RuntimeFile ([string]$body.path)) }
         '/api/update/check' { return (Get-UpdateInfo) }
         '/api/launcher-update/check' { return (Get-LauncherUpdate) }
@@ -985,6 +1253,7 @@ function Get-BootData {
         minimizeOnPlay = [bool]$script:Cfg.minimizeOnPlay; status = (Get-Status)
         look = [ordered]@{ theme = $(if ($Themes -contains [string]$script:Cfg.uiTheme) { [string]$script:Cfg.uiTheme } else { 'ember' }); panelColor = $(if ($script:Cfg.panelColor) { [string]$script:Cfg.panelColor } else { 'game' }); panelCorner = $(if ($script:Cfg.panelCorner) { [string]$script:Cfg.panelCorner } else { 'game' }) }
         launcherVersion = $LauncherVersion
+        onPlay = $(if (@('close', 'minimize', 'keep') -contains [string]$script:Cfg.onPlay) { [string]$script:Cfg.onPlay } else { 'close' })
         updates = [ordered]@{ autoCheck = ($script:Cfg.autoCheck -ne $false); channel = $(if ($script:Cfg.updateChannel) { [string]$script:Cfg.updateChannel } else { 'stable' }); lastCheck = [string]$script:Cfg.lastUpdateCheck }
     }
 }
@@ -992,7 +1261,8 @@ function Get-BackupNames { @(Get-ChildItem -LiteralPath $BackupRoot -Directory -
 function Get-Status {
     $playLog = Join-Path $Root 'logs\play.log'
     [ordered]@{
-        gameRunning = (Test-GameRunning); origLauncherOpen = (Test-OriginalLauncherOpen)
+        # Com o jogo aberto, nada de consulta WMI (pesa no processador); a checagem só serve para salvar.
+        gameRunning = ($g = Test-GameRunning); origLauncherOpen = $(if ($g) { $false } else { Test-OriginalLauncherOpen })
         lastPlay = $(if (Test-Path -LiteralPath $playLog) { (Get-Item -LiteralPath $playLog).LastWriteTime.ToString('dd/MM HH:mm') } else { '' })
     }
 }
@@ -1233,6 +1503,7 @@ $tcp = New-Object System.Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
+try { Restore-AfterTest } catch { }
 $Url = "http://127.0.0.1:$Port/"
 $script:Quit = $false
 
@@ -1243,6 +1514,16 @@ if ($HostPid) {
     $NoWindow = $true
     try { $hostProc = Get-Process -Id $HostPid -ErrorAction Stop } catch { exit 1 }
     [Console]::Out.WriteLine("URL: $Url"); [Console]::Out.Flush()
+    # WebView2 que ficou para trás de uma janela anterior (queda do PC, fechamento forçado): só os do perfil deste launcher,
+    # criados antes desta janela. Uma consulta só, na abertura, e nunca com o jogo aberto.
+    if (-not (Test-GameRunning)) {
+        try {
+            $wvDir = Join-Path $env:LOCALAPPDATA 'LARP-MoreBetter-Launcher\webview2'
+            Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction Stop |
+                Where-Object { $_.CommandLine -and $_.CommandLine.Contains($wvDir) -and $_.CreationDate -lt $hostProc.StartTime } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        } catch { }
+    }
 } elseif ($NoWindow) {
     "URL: $Url"
 } else {

@@ -104,3 +104,16 @@ html.in-host .wordmark { cursor: default; }
 .theme-swatch-dot[data-theme="zinc"] { background: #f4f4f6; box-shadow: inset 0 0 0 3px #18181b; }
 .theme-swatch-dot[data-theme="chalk"] { background: #1a1a1a; box-shadow: inset 0 0 0 3px #e6e6e4; }
 .theme-swatch-dot[data-theme="ink"] { background: #ffffff; box-shadow: inset 0 0 0 3px #000000; }
+/* v0.2 */
+.hist-row .setting-label-row { flex-wrap: wrap; gap: 6px; }
+.hist-pick input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+.hist-nums { flex-direction: column; align-items: flex-end; gap: 2px; }
+.hist-nums small { color: var(--fg-muted); font-size: 11px; white-space: nowrap; }
+.hist-big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hist-note { margin-top: 6px; width: 100%; max-width: 420px; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--fg-muted); font: inherit; font-size: 12px; padding: 3px 6px; }
+.hist-note:hover, .hist-note:focus { border-color: var(--border); outline: none; color: var(--fg); }
+.cmp-table { width: 100%; }
+.cmp-table td, .cmp-table th { padding: 5px 8px; text-align: left; font-variant-numeric: tabular-nums; }
+.cmp-table tr.cmp-diff td { color: var(--fg); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.warn-actions { margin-top: 8px; }
+.ok-note { border-color: var(--border); }

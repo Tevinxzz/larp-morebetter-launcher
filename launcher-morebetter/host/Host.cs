@@ -18,6 +18,9 @@ static class Program {
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string path);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
 
     [STAThread]
     static void Main() {
@@ -25,6 +28,15 @@ static class Program {
             string f = Path.Combine(Runtime, new AssemblyName(e.Name).Name + ".dll");
             return File.Exists(f) ? Assembly.LoadFrom(f) : null;
         };
+        // Uma janela só: abrir de novo traz a que já está aberta para a frente.
+        bool first;
+        var mutex = new System.Threading.Mutex(true, "LARP-MoreBetter-Launcher-1", out first);
+        if (!first) {
+            IntPtr h = FindWindow(null, "LARP More Better");
+            if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
+            return;
+        }
+        GC.KeepAlive(mutex);
         LoadLibrary(Path.Combine(Runtime, "WebView2Loader.dll"));
         Application.EnableVisualStyles();
         SetProcessDPIAware();
@@ -57,7 +69,7 @@ class MainForm : Form {
         web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(18, 17, 16) };
         Controls.Add(web);
         Load += async (s, e) => await Start();
-        FormClosing += (s, e) => StopServer();
+        FormClosing += (s, e) => { try { web.Dispose(); } catch { } StopServer(); };
     }
 
     protected override CreateParams CreateParams {
@@ -119,7 +131,6 @@ class MainForm : Form {
         c.NewWindowRequested += (s, e) => { e.Handled = true; };
         c.NavigationStarting += (s, e) => { if (!e.Uri.StartsWith(url)) e.Cancel = true; };
         c.WebMessageReceived += (s, e) => OnPageMessage(e.TryGetWebMessageAsString());
-        c.DocumentTitleChanged += (s, e) => Text = c.DocumentTitle;
         await c.AddScriptToExecuteOnDocumentCreatedAsync("window.MB_HOST = 'webview2'");
         c.Navigate(url);
     }
